@@ -273,7 +273,7 @@ object Parser {
 
     // 每一个简化版视频单元
     private fun hanimeSimplifiedItem(hanimeSearchItem: Element): HanimeInfo? {
-        val videoCode = hanimeSearchItem.attr("href").toVideoCode()
+        val videoCode = hanimeSearchItem.attr("href").toPreviewVideoCode()
             .logIfParseNull(Parser::hanimeSimplifiedItem.name, "videoCode")
         val coverUrl = hanimeSearchItem.selectFirst("img")?.absUrl("src")
             ?.ifBlank { hanimeSearchItem.selectFirst("img")?.attr("src") }
@@ -281,10 +281,17 @@ object Parser {
         val title = hanimeSearchItem.selectFirst("div[class=home-rows-videos-title]")?.text()
             .logIfParseNull(Parser::hanimeSimplifiedItem.name, "title")
         if (videoCode == null || coverUrl == null || title == null) return null
+        // “新番预告”搜索结果会在封面左上角显示发布日期，例如“11月27日”。
+        val uploadTime = hanimeSearchItem
+            .selectFirst("div.video-card-inner > div.hidden-xs")
+            ?.text()
+            ?.trim()
+            ?.takeIf(String::isNotBlank)
         return HanimeInfo(
             title = title,
             coverUrl = coverUrl,
             videoCode = videoCode,
+            uploadTime = uploadTime,
             itemType = HanimeInfo.SIMPLIFIED
         )
     }
@@ -803,6 +810,36 @@ object Parser {
     private fun String.toPreviewVideoCode(): String? {
         return Regex("""[?&]v=(\d+)""").find(this)?.groupValues?.getOrNull(1)
             ?: runCatching { toVideoCode() }.getOrNull()
+    }
+
+    /**
+     * 将“新番预告”搜索结果转换为预告页使用的数据。
+     *
+     * 搜索页只提供封面、标题、视频代码和发布日期；其余字段在卡片展示时
+     * 再从视频详情页补全。
+     */
+    fun hanimePreviewFromSearch(list: List<HanimeInfo>): HanimePreview {
+        return HanimePreview(
+            headerPicUrl = list.firstOrNull()?.coverUrl,
+            hasPrevious = false,
+            hasNext = false,
+            latestHanime = list,
+            previewInfo = list.map { it.toPreviewInfo() },
+        )
+    }
+
+    private fun HanimeInfo.toPreviewInfo(): HanimePreview.PreviewInfo {
+        return HanimePreview.PreviewInfo(
+            title = null,
+            videoTitle = title,
+            coverUrl = coverUrl,
+            introduction = null,
+            brand = currentArtist?.takeIf(String::isNotBlank),
+            releaseDate = uploadTime,
+            videoCode = videoCode,
+            tags = emptyList(),
+            relatedPicsUrl = emptyList(),
+        )
     }
 
     fun myListItems(body: String): PageLoadingState<MyListItems<HanimeInfo>> {

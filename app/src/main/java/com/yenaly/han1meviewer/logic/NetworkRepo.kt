@@ -2,6 +2,7 @@ package com.yenaly.han1meviewer.logic
 
 import android.util.Log
 import com.yenaly.han1meviewer.EMPTY_STRING
+import com.yenaly.han1meviewer.NEW_ANIME_PREVIEW_GENRE
 import com.yenaly.han1meviewer.Preferences
 import com.yenaly.han1meviewer.Preferences.isAlreadyLogin
 import com.yenaly.han1meviewer.R
@@ -11,6 +12,7 @@ import com.yenaly.han1meviewer.logic.exception.IPBlockedException
 import com.yenaly.han1meviewer.logic.exception.ParseException
 import com.yenaly.han1meviewer.logic.model.CommentPlace
 import com.yenaly.han1meviewer.logic.model.CreatorSort
+import com.yenaly.han1meviewer.logic.model.HanimePreview
 import com.yenaly.han1meviewer.logic.model.ModifiedPlaylistArgs
 import com.yenaly.han1meviewer.logic.model.MyListType
 import com.yenaly.han1meviewer.logic.model.OnlineWatchHistorySort
@@ -72,33 +74,33 @@ object NetworkRepo {
     )
 
     fun getHanimePreview(date: String) = websiteIOFlow(
-        request = { requestHanimePreview(date) },
+        request = { HanimeNetwork.hanimeService.getHanimePreview(date) },
         action = Parser::hanimePreview
     )
 
-    private suspend fun requestHanimePreview(date: String): Response<ResponseBody> {
-        val normalizedDate = date.replace("-", "")
-        val alternateDate = if (normalizedDate.length == 6) {
-            "${normalizedDate.take(4)}-${normalizedDate.drop(4)}"
-        } else {
-            date
+    /**
+     * 网站已将新番预告迁移到 `search?page=1&genre=新番預告`。
+     * 这里直接使用搜索结果首页，并转换成原有预告页模型。
+     */
+    fun getHanimePreviewFromSearch() = flow<WebsiteState<HanimePreview>> {
+        val requestResult = HanimeNetwork.hanimeService.getHanimeSearchResult(
+            page = 1,
+            genre = NEW_ANIME_PREVIEW_GENRE,
+        )
+        val resultBody = requestResult.body()?.string()
+        if (!requestResult.isSuccessful || resultBody == null) {
+            requestResult.throwRequestException()
         }
-        val dateCandidates = listOf(normalizedDate, alternateDate).distinct()
-        val requests = dateCandidates.map { candidate ->
-            suspend { HanimeNetwork.hanimeService.getHanimePreview(candidate) }
-        } + suspend {
-            HanimeNetwork.hanimeService.getHanimePreviewByDateQuery(normalizedDate)
+        val list = when (val state = Parser.hanimeSearch(resultBody)) {
+            is PageLoadingState.Success -> state.info
+            is PageLoadingState.NoMoreData -> emptyList()
+            is PageLoadingState.Error -> throw state.throwable
+            PageLoadingState.Loading -> emptyList()
         }
-        for (request in requests) {
-            val response = request()
-            if (response.isSuccessful) return response
-            if (response.code() != 404) {
-                return response
-            }
-            response.errorBody()?.close()
-        }
-        throw HanimeNotFoundException(getString(R.string.preview_page_updating_getchu_hint))
-    }
+        emit(WebsiteState.Success(Parser.hanimePreviewFromSearch(list)))
+    }.catch { e ->
+        emit(WebsiteState.Error(handleException(e)))
+    }.flowOn(Dispatchers.IO)
 
     //获取订阅或者可以说是关注列表及它们的更新
     fun getMySubscriptions(page: Int) = websiteIOFlow(

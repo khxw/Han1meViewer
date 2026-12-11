@@ -117,7 +117,7 @@ fun PreviewContent(
                 FilledIconButton(onClick = {
                     onEvent(PreviewEvent.OnOpenComment(
                         uiState.currentDateLabel,
-                        uiState.routeState.currentDateCode
+                        uiState.monthHeaderState.dateCode
                     ))
                 }) {
                     BadgedBox(
@@ -259,6 +259,9 @@ fun PreviewContent(
     }
 }
 
+// 搜索结果不再按月份区分，暂时隐藏月份切换按钮。
+private const val SHOW_MONTH_SWITCH = false
+
 @Composable
 private fun PreviewHeaderSection(
     headerImageUrl: String?,
@@ -292,20 +295,30 @@ private fun PreviewHeaderSection(
                     )
                 )
         )
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(16.dp)
-                // 底部导航栏模式下抬升按钮，避免被悬浮导航栏遮挡
-                .padding(bottom = bottomNavReservedSpacing()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FilledTonalButton(onClick = onPrev, enabled = canPrev, modifier = Modifier.weight(1f)) {
-                Text(prevLabel)
-            }
-            FilledTonalButton(onClick = onNext, enabled = canNext, modifier = Modifier.weight(1f)) {
-                Text(nextLabel)
+        if (SHOW_MONTH_SWITCH) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    // 底部导航栏模式下抬升按钮，避免被悬浮导航栏遮挡
+                    .padding(bottom = bottomNavReservedSpacing()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onPrev,
+                    enabled = canPrev,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(prevLabel)
+                }
+                FilledTonalButton(
+                    onClick = onNext,
+                    enabled = canNext,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(nextLabel)
+                }
             }
         }
     }

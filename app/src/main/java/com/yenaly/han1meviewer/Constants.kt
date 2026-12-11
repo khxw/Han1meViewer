@@ -47,6 +47,11 @@ const val VIDEO_COMMENT_PREFIX = "video"
 
 const val PREVIEW_COMMENT_PREFIX = "preview"
 
+/**
+ * 新番预告在搜索页中的类型名称。
+ */
+const val NEW_ANIME_PREVIEW_GENRE = "新番預告"
+
 // base url
 
 @JvmField

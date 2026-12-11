@@ -1,5 +1,7 @@
 package com.yenaly.han1meviewer.logic
 
+import com.yenaly.han1meviewer.logic.model.HanimeInfo
+import com.yenaly.han1meviewer.logic.state.PageLoadingState
 import com.yenaly.han1meviewer.logic.state.WebsiteState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -77,5 +79,48 @@ class ParserPreviewTest {
         assertEquals("987654", item.videoCode)
         assertEquals("单卡片标题", item.videoTitle)
         assertEquals(listOf("恋爱", "喜剧"), item.tags)
+    }
+
+    @Test
+    fun convertsNewAnimeSearchResultsToPreviewPage() {
+        val list = listOf(
+            HanimeInfo(
+                title = "预告作品",
+                coverUrl = "https://example.com/preview.jpg",
+                videoCode = "123456",
+                uploadTime = "11月27日",
+                itemType = HanimeInfo.SIMPLIFIED,
+            )
+        )
+
+        val preview = Parser.hanimePreviewFromSearch(list)
+
+        assertEquals("https://example.com/preview.jpg", preview.headerPicUrl)
+        assertEquals(1, preview.previewInfo.size)
+        assertEquals("预告作品", preview.previewInfo.single().videoTitle)
+        assertEquals("11月27日", preview.previewInfo.single().releaseDate)
+        assertEquals("123456", preview.previewInfo.single().videoCode)
+    }
+
+    @Test
+    fun parsesReleaseDateFromNewAnimeSearchCard() {
+        val html = """
+            <div class="home-rows-videos-wrapper">
+              <a href="/watch?v=654321">
+                <img src="https://example.com/search-cover.jpg">
+                <div class="video-card-inner">
+                  <div class="hidden-xs">11月27日</div>
+                </div>
+                <div class="home-rows-videos-title">搜索预告作品</div>
+              </a>
+            </div>
+        """.trimIndent()
+
+        val state = Parser.hanimeSearch(html)
+
+        assertTrue(state is PageLoadingState.Success)
+        val item = (state as PageLoadingState.Success).info.single()
+        assertEquals("654321", item.videoCode)
+        assertEquals("11月27日", item.uploadTime)
     }
 }
