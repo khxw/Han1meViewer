@@ -72,9 +72,33 @@ object NetworkRepo {
     )
 
     fun getHanimePreview(date: String) = websiteIOFlow(
-        request = { HanimeNetwork.hanimeService.getHanimePreview(date) },
+        request = { requestHanimePreview(date) },
         action = Parser::hanimePreview
     )
+
+    private suspend fun requestHanimePreview(date: String): Response<ResponseBody> {
+        val normalizedDate = date.replace("-", "")
+        val alternateDate = if (normalizedDate.length == 6) {
+            "${normalizedDate.take(4)}-${normalizedDate.drop(4)}"
+        } else {
+            date
+        }
+        val dateCandidates = listOf(normalizedDate, alternateDate).distinct()
+        val requests = dateCandidates.map { candidate ->
+            suspend { HanimeNetwork.hanimeService.getHanimePreview(candidate) }
+        } + suspend {
+            HanimeNetwork.hanimeService.getHanimePreviewByDateQuery(normalizedDate)
+        }
+        for (request in requests) {
+            val response = request()
+            if (response.isSuccessful) return response
+            if (response.code() != 404) {
+                return response
+            }
+            response.errorBody()?.close()
+        }
+        throw HanimeNotFoundException(getString(R.string.preview_page_updating_getchu_hint))
+    }
 
     //获取订阅或者可以说是关注列表及它们的更新
     fun getMySubscriptions(page: Int) = websiteIOFlow(

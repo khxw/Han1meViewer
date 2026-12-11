@@ -40,6 +40,11 @@ interface HanimeBaseService {
         @Path("date") date: String, // 类似 202206. 202012
     ): Response<ResponseBody>
 
+    @GET("previews")
+    suspend fun getHanimePreviewByDateQuery(
+        @Query("date") date: String,
+    ): Response<ResponseBody>
+
     @FormUrlEncoded
     @POST("login")
     suspend fun login(

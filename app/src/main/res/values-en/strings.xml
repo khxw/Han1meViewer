@@ -37,7 +37,9 @@
 <string name="comment_not_found">Comments Not Found</string>
     <string name="hanime_list">New Anime List</string>
     <string name="latest_hanime_list_monthly">%s New Anime List</string>
-    <string name="preview_page_updating_getchu_hint">The preview page is being updated by the site. You can check the Getchu preview first. Getchu may require a VPN to access normally.</string>
+    <string name="preview_page_updating_getchu_hint">The site is not currently providing a parseable new anime preview page. You can check Getchu previews instead. Getchu may require a VPN.</string>
+    <string name="preview_page_empty">No new anime previews are available</string>
+    <string name="preview_page_empty_hint">The site page may not be updated yet. Try Getchu previews instead.</string>
     <string name="latest_hanime_comment">%s Anime Comments</string>
     <string name="view_getchu_preview">View Getchu Preview</string>
     <string name="getchu_preview">Getchu Preview</string>
@@ -111,6 +113,7 @@
     <string name="deny">Deny</string>
     <string name="no_video_links_found">No video links found</string>
     <string name="child_comment">Child Comments</string>
+    <string name="reply_count">%d replies</string>
     <string name="search_options_tips">Tips:Long press a unit to clear all tags of the selected unit</string>
     <string name="continues">Continue</string>
     <string name="continue_watching">Continue Watching</string>

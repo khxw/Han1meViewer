@@ -229,7 +229,7 @@ fun ChildCommentScreen(
 
             if (sortedComments.isNotEmpty()) {
                 Text(
-                    text = stringResource(R.string.video_count, sortedComments.size),
+                    text = stringResource(R.string.reply_count, sortedComments.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

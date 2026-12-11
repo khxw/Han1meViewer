@@ -38,7 +38,9 @@
 <string name="comment_not_found">未發現評論</string>
     <string name="hanime_list">新番列表</string>
     <string name="latest_hanime_list_monthly">%s 裏番新番列表</string>
-    <string name="preview_page_updating_getchu_hint">站方正在更更新番預告頁面，可先查看 Getchu 新番預告。Getchu 可能需要 VPN 才能正常訪問。</string>
+    <string name="preview_page_updating_getchu_hint">站方暫未提供可解析的新番預告頁面，可先查看 Getchu 新番預告。Getchu 可能需要 VPN 才能正常訪問。</string>
+    <string name="preview_page_empty">目前沒有可顯示的新番預告</string>
+    <string name="preview_page_empty_hint">站方頁面可能尚未更新，可改看 Getchu 新番預告。</string>
     <string name="latest_hanime_comment">%s 新番評論區</string>
     <string name="view_getchu_preview">查看 Getchu 預告</string>
     <string name="getchu_preview">Getchu 新番預告</string>
@@ -112,6 +114,7 @@
     <string name="deny">拒絕</string>
     <string name="no_video_links_found">未發現影片連結</string>
     <string name="child_comment">子評論</string>
+    <string name="reply_count">%d 則回覆</string>
     <string name="search_options_tips">Tips:長按某單元可以清除當前你所選單元的所有Tag</string>
     <string name="continues">繼續</string>
     <string name="continue_watching">繼續觀看</string>

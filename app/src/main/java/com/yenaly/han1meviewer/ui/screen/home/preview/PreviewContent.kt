@@ -220,8 +220,16 @@ fun PreviewContent(
                     item {
                         if (previewInfoList.isEmpty()) {
                             EmptyContent(
-                                hint = stringResource(R.string.empty_content),
-                                subHint = stringResource(R.string.new_anime_trailers)
+                                hint = stringResource(R.string.preview_page_empty),
+                                subHint = stringResource(R.string.preview_page_empty_hint),
+                                action = {
+                                    FilledTonalButton(
+                                        onClick = { onEvent(PreviewEvent.OnOpenGetchuPreview) },
+                                        modifier = Modifier.padding(top = 12.dp),
+                                    ) {
+                                        Text(stringResource(R.string.view_getchu_preview))
+                                    }
+                                },
                             )
                         } else {
                             HorizontalPager(

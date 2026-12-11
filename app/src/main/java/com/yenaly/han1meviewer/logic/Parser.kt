@@ -624,99 +624,185 @@ object Parser {
     fun hanimePreview(body: String): WebsiteState<HanimePreview> {
         val parseBody = Jsoup.parse(body).body()
 
-        // latest hanime
-        val latestHanimeList = mutableListOf<HanimeInfo>()
-        val latestHanimeClass = parseBody.selectFirst("div[class$=owl-theme]")
-        latestHanimeClass?.let {
-            val latestHanimeItems = latestHanimeClass.select("div[class=home-rows-videos-div]")
-            latestHanimeItems.forEach { latestHanimeItem ->
-                val coverUrl = latestHanimeItem.selectFirst("img")?.absUrl("src")
-                    .throwIfParseNull(Parser::hanimePreview.name, "coverUrl")
-                val title = latestHanimeItem.selectFirst("div[class$=title]")?.text()
-                    .throwIfParseNull(Parser::hanimePreview.name, "title")
-                latestHanimeList.add(
-                    HanimeInfo(
-                        coverUrl = coverUrl,
-                        title = title,
-                        videoCode = EMPTY_STRING /* empty string here! */,
-                        itemType = HanimeInfo.SIMPLIFIED
-                    )
-                )
-            }
+        val latestHanimeList = extractPreviewLatestHanime(parseBody)
+        val previewInfo = extractPreviewInfo(parseBody)
+
+        val headerPicUrl = sequenceOf(
+            "div[id=player-div-wrapper] img",
+            ".preview-header-wrapper img",
+            ".preview-page-header img",
+            "[class*=preview][class*=header] img",
+        ).firstNotNullOfOrNull { selector ->
+            parseBody.selectFirst(selector)?.absUrl("src")?.takeIf(String::isNotBlank)
         }
-
-        val contentPaddingClass = parseBody.select("div[class=content-padding] > div")
-        val previewInfo = mutableListOf<HanimePreview.PreviewInfo>()
-        for (i in 0 until contentPaddingClass.size / 2) {
-
-            val firstPart = contentPaddingClass.getOrNull(i * 2)
-            val secondPart = contentPaddingClass.getOrNull(i * 2 + 1)
-
-            val videoCode = firstPart?.id()
-            val title = firstPart?.selectFirst("h4")?.text()
-            val coverUrl =
-                firstPart?.selectFirst("div[class=preview-info-cover] > img")?.absUrl("src")
-            val previewInfoContentClass =
-                firstPart?.getElementsByClass("preview-info-content-padding")?.firstOrNull()
-            val videoTitle = previewInfoContentClass?.selectFirst("h4")?.text()
-            val brand = previewInfoContentClass?.selectFirst("h5")?.selectFirst("a")?.text()
-            val releaseDate = previewInfoContentClass?.select("h5")?.getOrNull(1)?.ownText()
-
-            val introduction = secondPart?.selectFirst("h5")?.text()
-            val tagClass = secondPart?.select("div[class=single-video-tag] > a")
-            val tags = mutableListOf<String>()
-            tagClass?.forEach { tag: Element? ->
-                tag?.let { tags.add(tag.text()) }
+        val navigationScope = parseBody.selectFirst(".hidden-md.hidden-lg")
+        val hasPrevious = navigationScope?.select("div[style*=left]")?.isNotEmpty() == true ||
+            parseBody.select("a, button").any {
+                it.text().trim().let { text ->
+                    text.contains("上一") || text.contains("前月") || text.contains("上个月")
+                }
             }
-            val relatedPicClass = secondPart?.select("img[class=preview-image-modal-trigger]")
-            val relatedPics = mutableListOf<String>()
-            relatedPicClass?.forEach { relatedPic: Element? ->
-                relatedPic?.let { relatedPics.add(relatedPic.absUrl("src")) }
+        val hasNext = navigationScope?.select("div[style*=right]")?.isNotEmpty() == true ||
+            parseBody.select("a, button").any {
+                it.text().trim().let { text ->
+                    text.contains("下一") || text.contains("次月") || text.contains("下个月")
+                }
             }
-
-            previewInfo.add(
-                HanimePreview.PreviewInfo(
-                    title = title,
-                    videoTitle = videoTitle,
-                    coverUrl = coverUrl,
-                    introduction = introduction.logIfParseNull(
-                        Parser::hanimePreview.name,
-                        "$title introduction"
-                    ),
-                    brand = brand.logIfParseNull(Parser::hanimePreview.name, "$title brand"),
-                    releaseDate = releaseDate.logIfParseNull(
-                        Parser::hanimePreview.name,
-                        "$title releaseDate"
-                    ),
-                    videoCode = videoCode.logIfParseNull(
-                        Parser::hanimePreview.name,
-                        "$title videoCode"
-                    ),
-                    tags = tags,
-                    relatedPicsUrl = relatedPics
-                )
-            )
-        }
-
-        val header = parseBody.selectFirst("div[id=player-div-wrapper]")
-        val headerPicUrl = header?.selectFirst("img")?.absUrl("src")
-        val hasPrevious = parseBody.getElementsByClass("hidden-md hidden-lg").firstOrNull()
-            ?.select("div[style*=left]")?.firstOrNull() != null
-        val hasNext = parseBody.getElementsByClass("hidden-md hidden-lg").firstOrNull()
-            ?.select("div[style*=right]")?.firstOrNull() != null
 
         return WebsiteState.Success(
             HanimePreview(
-                headerPicUrl = headerPicUrl.logIfParseNull(
-                    Parser::hanimePreview.name,
-                    "headerPicUrl"
-                ),
+                headerPicUrl = headerPicUrl,
                 hasPrevious = hasPrevious,
                 hasNext = hasNext,
                 latestHanime = latestHanimeList,
                 previewInfo = previewInfo
             )
         )
+    }
+
+    private fun extractPreviewLatestHanime(parseBody: Element): List<HanimeInfo> {
+        val items = linkedSetOf<Element>()
+        items.addAll(
+            parseBody.select(
+                "div[class=home-rows-videos-div], .preview-latest-item, .preview-tour-item"
+            )
+        )
+        parseBody.select("div[class$=owl-theme]").forEach { carousel ->
+            carousel.select("a[href*=watch]").forEach { link ->
+                items.add(link.parents().firstOrNull {
+                    it.selectFirst("img") != null && it.selectFirst("[class*=title]") != null
+                } ?: link)
+            }
+        }
+        return items.mapNotNull { item ->
+            val link = item.selectFirst("a[href*=watch]") ?: item.closest("a[href*=watch]")
+            val href = link?.let { it.absUrl("href").ifBlank { it.attr("href") } }
+            val videoCode = href?.toPreviewVideoCode()
+            val coverUrl = item.selectFirst("img")?.let { image ->
+                image.absUrl("src").ifBlank { image.attr("src") }
+            }?.takeIf(String::isNotBlank)
+            val title = item.selectFirst(
+                "div[class$=title], .video-title, h4, img[alt]"
+            )?.let {
+                if (it.tagName() == "img") it.attr("alt") else it.text()
+            }?.trim()?.takeIf(String::isNotBlank)
+            if (coverUrl == null || title == null) return@mapNotNull null
+            HanimeInfo(
+                coverUrl = coverUrl,
+                title = title,
+                videoCode = videoCode ?: EMPTY_STRING,
+                itemType = HanimeInfo.SIMPLIFIED,
+            )
+        }.distinctBy { "${it.videoCode}|${it.title}|${it.coverUrl}" }
+    }
+
+    private fun extractPreviewInfo(parseBody: Element): List<HanimePreview.PreviewInfo> {
+        val candidates = linkedSetOf<Element>()
+        parseBody.select("div[id]").forEach { element ->
+            if (element.id().any(Char::isDigit) &&
+                element.selectFirst(
+                    ".preview-info-content-padding, .preview-info-cover, [class*=preview-info]"
+                ) != null
+            ) {
+                candidates.add(element)
+            }
+        }
+        parseBody.select(
+            ".preview-info-wrapper, .preview-info-item, .preview-item, .preview-card"
+        ).forEach { element ->
+            if (element.selectFirst("img, h4") != null) candidates.add(element)
+        }
+
+        if (candidates.isNotEmpty()) {
+            return candidates.mapNotNull { firstPart ->
+                parsePreviewInfoItem(
+                    firstPart = firstPart,
+                    secondPart = findPreviewDetailSibling(firstPart),
+                )
+            }.distinctBy { it.videoCode ?: "${it.title}|${it.videoTitle}" }
+        }
+
+        val directChildren = parseBody.select("div[class=content-padding] > div")
+        if (directChildren.isEmpty()) return emptyList()
+        return directChildren.chunked(2).mapNotNull { pair ->
+            parsePreviewInfoItem(
+                firstPart = pair.getOrNull(0) ?: return@mapNotNull null,
+                secondPart = pair.getOrNull(1),
+            )
+        }
+    }
+
+    private fun findPreviewDetailSibling(firstPart: Element): Element? {
+        if (firstPart.selectFirst(".single-video-tag, .preview-image-modal-trigger") != null) {
+            return firstPart
+        }
+        val siblings = firstPart.parent()?.children().orEmpty()
+        val index = siblings.indexOf(firstPart)
+        return siblings.drop(index + 1).firstOrNull {
+            it.selectFirst(
+                ".single-video-tag, .preview-image-modal-trigger, .preview-tags, h5"
+            ) != null
+        }
+    }
+
+    private fun parsePreviewInfoItem(
+        firstPart: Element,
+        secondPart: Element?,
+    ): HanimePreview.PreviewInfo? {
+        val content = firstPart.selectFirst(".preview-info-content-padding") ?: firstPart
+        val videoCodeFromId = Regex("""\d+""").find(firstPart.id())?.value
+        val videoCodeFromLink = firstPart.selectFirst("a[href*=watch]")?.let {
+            it.absUrl("href").ifBlank { it.attr("href") }
+        }?.toPreviewVideoCode()
+        val title = firstPart.selectFirst("h4")?.text()?.trim()
+            ?: firstPart.selectFirst("img")?.attr("alt")?.trim()
+        val videoTitle = content.selectFirst("h4")?.text()?.trim() ?: title
+        val coverUrl = firstPart.selectFirst(
+            ".preview-info-cover img, img[class*=cover], img"
+        )?.let { image ->
+            image.absUrl("src").ifBlank { image.attr("src") }
+        }?.takeIf(String::isNotBlank)
+        val brand = content.selectFirst("h5 a, a[href*=brand]")?.text()?.trim()
+        val releaseDate = content.select("h5, [class*=date]")
+            .map { it.ownText().trim().ifBlank { it.text().trim() } }
+            .firstOrNull { text ->
+                text.any(Char::isDigit) &&
+                    (text.contains('/') || text.contains('-') || text.contains('年'))
+            }
+        val detailScope = secondPart ?: firstPart
+        val introduction = detailScope.selectFirst(".preview-introduction, .preview-description")
+            ?.text()?.trim()?.takeIf(String::isNotBlank)
+            ?: detailScope.select("h5, p").firstOrNull { paragraph ->
+                paragraph.selectFirst("a") == null &&
+                    paragraph.text().trim() != brand &&
+                    paragraph.text().none { it in "0123456789" }
+            }?.text()?.trim()?.takeIf(String::isNotBlank)
+        val tags = detailScope.select(
+            ".single-video-tag a, .preview-tags a, a[href*=genre]"
+        ).map { it.text().trim() }.filter(String::isNotBlank).distinct()
+        val relatedPics = detailScope.select(
+            "img.preview-image-modal-trigger, img[class*=preview-image], [data-preview-image] img"
+        ).mapNotNull { image ->
+            image.absUrl("src").ifBlank { image.attr("src") }.takeIf(String::isNotBlank)
+        }.distinct()
+
+        if (title == null && videoTitle == null && coverUrl == null) return null
+        return HanimePreview.PreviewInfo(
+            title = title,
+            videoTitle = videoTitle,
+            coverUrl = coverUrl,
+            introduction = introduction,
+            brand = brand,
+            releaseDate = releaseDate,
+            videoCode = videoCodeFromId ?: videoCodeFromLink,
+            tags = tags,
+            relatedPicsUrl = relatedPics,
+        )
+    }
+
+    private fun String.toPreviewVideoCode(): String? {
+        return Regex("""[?&]v=(\d+)""").find(this)?.groupValues?.getOrNull(1)
+            ?: runCatching { toVideoCode() }.getOrNull()
     }
 
     fun myListItems(body: String): PageLoadingState<MyListItems<HanimeInfo>> {
@@ -907,90 +993,23 @@ object Parser {
 
     @SuppressLint("BuildListAdds")
     fun comments(body: String): WebsiteState<VideoComments> {
-        val jsonObject = JSONObject(body)
-        val commentBody = jsonObject.get("comments").toString()
+        val payload = parseJsonPayload(body)
+        val commentBody = payload.extractHtml("comments", "data") ?: body
         val parseBody = Jsoup.parse(commentBody).body()
+        val rawBody = Jsoup.parse(body).body()
         val csrfToken = parseBody.selectFirst("input[name=_token]")?.attr("value")
+            ?: rawBody.selectFirst("input[name=_token]")?.attr("value")
+            ?: payload?.optString("csrfToken")?.takeIf(String::isNotBlank)
+            ?: payload?.optString("_token")?.takeIf(String::isNotBlank)
         val currentUserId = parseBody.selectFirst("input[name=comment-user-id]")?.attr("value")
-        val commentList = mutableListOf<VideoComments.VideoComment>()
-        val allCommentsClass = parseBody.getElementById("comment-start")
+            ?: rawBody.selectFirst("input[name=comment-user-id]")?.attr("value")
+            ?: payload?.optString("currentUserId")?.takeIf(String::isNotBlank)
+            ?: payload?.optString("commentUserId")?.takeIf(String::isNotBlank)
 
-        buildList {
-            allCommentsClass?.children()?.chunked(4)?.forEach { elements ->
-                add(Element("div").apply { appendChildren(elements) })
-            }
-        }.forEach { child: Element ->
-            val avatarUrl = child.selectFirst("img")?.absUrl("src")
-                .throwIfParseNull(Parser::comments.name, "avatarUrl")
-            val textClass = child.getElementsByClass("comment-index-text")
-            val nameAndDateClass = textClass.firstOrNull()
-            val username = nameAndDateClass?.selectFirst("a")?.ownText()?.trim()
-                .throwIfParseNull(Parser::comments.name, "username")
-            val date = nameAndDateClass?.selectFirst("span")?.ownText()?.trim()
-                .throwIfParseNull(Parser::comments.name, "date")
-            val content = textClass.getOrNull(1)?.text()
-                .throwIfParseNull(Parser::comments.name, "content")
-            val hasMoreReplies = child.selectFirst("div[class^=load-replies-btn]") != null
-            val id = child.selectFirst("div[id^=reply-section-wrapper]")
-                ?.id()?.substringAfterLast("-")
-
-            val foreignId = child.getElementById("foreign_id")?.attr("value")
-            val isPositive = child.getElementById("is_positive")?.attr("value")
-            val likeUserId = child.selectFirst("input[name=comment-like-user-id]")?.attr("value")
-            val commentLikesCount =
-                child.selectFirst("input[name=comment-likes-count]")?.attr("value")
-            val commentLikesSum = child.selectFirst("input[name=comment-likes-sum]")?.attr("value")
-            val likeCommentStatus =
-                child.selectFirst("input[name=like-comment-status]")?.attr("value")
-            val unlikeCommentStatus =
-                child.selectFirst("input[name=unlike-comment-status]")?.attr("value")
-            // 站点只显示一个「净值」= 赞 - 踩（hidden input comment-likes-sum），
-            // comment-likes-count 才是赞数。由此可反推踩数 = 赞数 - 净值。
-            // 例：likes-count=20、likes-sum=-8 → 赞 20、踩 28。
-            val likesCount = commentLikesCount?.toIntOrNull()
-            val likesSum = commentLikesSum?.toIntOrNull()
-            val thumbUp = likesCount
-            val thumbDown = if (likesCount != null && likesSum != null) {
-                (likesCount - likesSum).coerceAtLeast(0)
-            } else {
-                null
-            }
-
-            val post = VideoComments.VideoComment.POST(
-                foreignId.logIfParseNull(Parser::comments.name, "foreignId", loginNeeded = true),
-                isPositive == "1",
-                likeUserId.logIfParseNull(Parser::comments.name, "likeUserId", loginNeeded = true),
-                commentLikesCount?.toIntOrNull().logIfParseNull(
-                    Parser::comments.name,
-                    "commentLikesCount", loginNeeded = true
-                ),
-                commentLikesSum?.toIntOrNull().logIfParseNull(
-                    Parser::comments.name,
-                    "commentLikesSum", loginNeeded = true
-                ),
-                likeCommentStatus == "1",
-                unlikeCommentStatus == "1",
-            )
-            val regex = """\d+""".toRegex()
-            val replyCountText = child.select("div.load-replies-btn").text()
-            val replyCount = regex.find(replyCountText)?.value?.toInt()
-            val reportRedirectUrl = ""
-            val reportableId = child.select("span.report-btn").first()?.attr("data-reportable-id")
-            val reportableType = child.select("span.report-btn").first()?.attr("data-reportable-type")
-
-            commentList.add(
-                VideoComments.VideoComment(
-                    avatar = avatarUrl, username = username, date = date,
-                    content = content, hasMoreReplies = hasMoreReplies, replyCount = replyCount,
-                    thumbUp = thumbUp.logIfParseNull(Parser::comments.name, "thumbUp"),
-                    thumbDown = thumbDown,
-                    id = id.logIfParseNull(Parser::comments.name, "id"),
-                    isChildComment = false, post = post,
-                    redirectUrl = reportRedirectUrl, reportableId = reportableId, reportableType = reportableType
-                )
-            )
-        }
-        Log.d("commentList", commentList.toString())
+        val commentScope = parseBody.getElementById("comment-start") ?: parseBody
+        val commentList = findCommentContainers(commentScope).mapNotNull { child ->
+            parseCommentContainer(child, isChildComment = false)
+        }.toMutableList()
         return WebsiteState.Success(
             VideoComments(
                 commentList,
@@ -1001,91 +1020,207 @@ object Parser {
     }
 
     fun commentReply(body: String): WebsiteState<VideoComments> {
-        val jsonObject = JSONObject(body)
-        val replyBody = jsonObject.get("replies").toString()
-        val replyList = mutableListOf<VideoComments.VideoComment>()
+        val payload = parseJsonPayload(body)
+        val replyBody = payload.extractHtml("replies", "comments", "data") ?: body
         val parseBody = Jsoup.parse(replyBody).body()
-        val replyStart = parseBody.selectFirst("div[id^=reply-start]")
-        replyStart?.let {
-            val allRepliesClass = it.children()
-            for (i in allRepliesClass.indices step 2) {
-                val basicClass = allRepliesClass.getOrNull(i)
-                val postClass = allRepliesClass.getOrNull(i + 1)
+        val replyScope = parseBody.selectFirst("div[id^=reply-start]") ?: parseBody
+        val replyList = findCommentContainers(replyScope).mapNotNull { child ->
+            parseCommentContainer(child, isChildComment = true)
+        }.toMutableList()
+        return WebsiteState.Success(VideoComments(replyList))
+    }
 
-                val avatarUrl = basicClass?.selectFirst("img")?.absUrl("src")
-                    .throwIfParseNull(Parser::commentReply.name, "avatarUrl")
-                val textClass = basicClass?.getElementsByClass("comment-index-text")
-                val nameAndDateClass = textClass?.firstOrNull()
-                val username = nameAndDateClass?.selectFirst("a")?.ownText()?.trim()
-                    .throwIfParseNull(Parser::commentReply.name, "name")
-                val date = nameAndDateClass?.selectFirst("span")?.ownText()?.trim()
-                    .throwIfParseNull(Parser::commentReply.name, "date")
-                val content = textClass?.getOrNull(1)?.text()
-                    .throwIfParseNull(Parser::commentReply.name, "content")
-                val foreignId =
-                    postClass?.getElementById("foreign_id")?.attr("value")
-                val isPositive =
-                    postClass?.getElementById("is_positive")?.attr("value")
-                val likeUserId =
-                    postClass?.selectFirst("input[name=comment-like-user-id]")?.attr("value")
-                val commentLikesCount =
-                    postClass?.selectFirst("input[name=comment-likes-count]")?.attr("value")
-                val commentLikesSum =
-                    postClass?.selectFirst("input[name=comment-likes-sum]")?.attr("value")
-                val likeCommentStatus =
-                    postClass?.selectFirst("input[name=like-comment-status]")?.attr("value")
-                val unlikeCommentStatus =
-                    postClass?.selectFirst("input[name=unlike-comment-status]")?.attr("value")
-                // 与主评论一致：赞数 = comment-likes-count，踩数 = 赞数 - comment-likes-sum
-                val likesCount = commentLikesCount?.toIntOrNull()
-                val likesSum = commentLikesSum?.toIntOrNull()
-                val thumbUp = likesCount
-                val thumbDown = if (likesCount != null && likesSum != null) {
-                    (likesCount - likesSum).coerceAtLeast(0)
-                } else {
-                    null
+    private fun parseJsonPayload(body: String): JSONObject? {
+        val trimmed = body.trimStart()
+        if (trimmed.startsWith("<")) return null
+        return runCatching { JSONObject(body) }.getOrNull()
+    }
+
+    private fun JSONObject?.extractHtml(vararg keys: String): String? {
+        this ?: return null
+        val pending = mutableListOf<Any?>()
+        keys.forEach { pending += opt(it) }
+        pending += opt("data")
+        var index = 0
+        while (index < pending.size) {
+            when (val value = pending[index++]) {
+                is String -> if (value.contains('<')) return value
+                is JSONObject -> {
+                    listOf("html", "content", "comments", "replies", "data").forEach {
+                        pending += value.opt(it)
+                    }
                 }
-                val post = VideoComments.VideoComment.POST(
-                    foreignId.logIfParseNull(
-                        Parser::commentReply.name,
-                        "foreignId",
-                        loginNeeded = true
-                    ),
-                    isPositive == "1",
-                    likeUserId.logIfParseNull(
-                        Parser::commentReply.name,
-                        "likeUserId",
-                        loginNeeded = true
-                    ),
-                    commentLikesCount?.toIntOrNull().logIfParseNull(
-                        Parser::commentReply.name,
-                        "commentLikesCount", loginNeeded = true
-                    ),
-                    commentLikesSum?.toIntOrNull().logIfParseNull(
-                        Parser::commentReply.name,
-                        "commentLikesSum", loginNeeded = true
-                    ),
-                    likeCommentStatus == "1",
-                    unlikeCommentStatus == "1",
-                )
-                val reportRedirectUrl = ""
-                val reportableId = basicClass?.select("span.report-btn")?.first()?.attr("data-reportable-id")
-                val reportableType = basicClass?.select("span.report-btn")?.first()?.attr("data-reportable-type")
-                replyList.add(
-                    VideoComments.VideoComment(
-                        avatar = avatarUrl, username = username, date = date,
-                        content = content,
-                        thumbUp = thumbUp.logIfParseNull(Parser::commentReply.name, "thumbUp"),
-                        thumbDown = thumbDown,
-                        id = null,
-                        isChildComment = true, post = post, reportableId = reportableId,
-                        reportableType = reportableType, redirectUrl = reportRedirectUrl
-                    )
-                )
+                is org.json.JSONArray -> {
+                    for (i in 0 until value.length()) {
+                        pending += value.opt(i)
+                    }
+                }
             }
         }
+        return null
+    }
 
-        return WebsiteState.Success(VideoComments(replyList))
+    private fun findCommentContainers(scope: Element): List<Element> {
+        val identitySelector = buildString {
+            append(".comment-like-form-wrapper")
+            append(", input[name=foreign_id]")
+            append(", div[class*=load-replies-btn]")
+            append(", div[id^=reply-section-wrapper]")
+            append(", span.report-btn")
+        }
+        val structural = linkedSetOf<Element>()
+        scope.select("$identitySelector, .comment-index-text").forEach { marker ->
+            var candidate = marker.parent()
+            while (candidate != null && candidate !== scope) {
+                if (candidate.ownCommentTexts().size >= 2 &&
+                    candidate.selectFirst("img") != null &&
+                    candidate.selectFirst(identitySelector) != null
+                ) {
+                    structural.add(candidate)
+                    break
+                }
+                candidate = candidate.parent()
+            }
+        }
+        if (structural.isNotEmpty()) return structural.toList()
+
+        // 兼容旧版：一条评论可能由连续的 2~4 个顶层节点组成。不能固定按 4 或 2 分段，
+        // 否则站点插入新节点后，后续评论会全部错位或消失。
+        val groups = mutableListOf<Element>()
+        var current = Element("div")
+        fun finishCurrent() {
+            if (current.ownCommentTexts().size >= 2) {
+                groups.add(current)
+            }
+            current = Element("div")
+        }
+        scope.children().forEach { child ->
+            val childHasText = child.ownCommentTexts().isNotEmpty()
+            val childLooksLikeAvatar = child.selectFirst(
+                "img.img-circle, img[class*=avatar], [class*=avatar] img, a > img"
+            ) != null
+            val isTail = child.isCommentTailElement()
+            if (current.ownCommentTexts().size >= 2 && !isTail &&
+                (childHasText || childLooksLikeAvatar)
+            ) {
+                finishCurrent()
+            }
+            current.appendChild(child.clone())
+        }
+        finishCurrent()
+        return groups
+    }
+
+    private fun Element.ownCommentTexts(): List<Element> {
+        return select(".comment-index-text").filter { text ->
+            var parent = text.parent()
+            while (parent != null && parent !== this) {
+                if (parent.isCommentTailElement()) return@filter false
+                parent = parent.parent()
+            }
+            true
+        }
+    }
+
+    private fun Element.isCommentTailElement(): Boolean {
+        val elementId = id()
+        val className = className()
+        return elementId.startsWith("comment-reply") ||
+            elementId.startsWith("reply-section-wrapper") ||
+            elementId.startsWith("reply-start") ||
+            className.contains("load-replies-btn") ||
+            className.contains("comment-reply") ||
+            className.contains("reply-section") ||
+            className.contains("comment-reply-ajax-loading")
+    }
+
+    private fun parseCommentContainer(
+        child: Element,
+        isChildComment: Boolean,
+    ): VideoComments.VideoComment? {
+        val textElements = child.ownCommentTexts()
+        val nameAndDateClass = textElements.firstOrNull()
+        val content = textElements.getOrNull(1)?.text()?.trim().orEmpty()
+        if (content.isBlank()) {
+            return null
+        }
+
+        val avatarUrl = child.selectFirst(
+            "img.img-circle, img[class*=avatar], [class*=avatar] img, img"
+        )?.let { image ->
+            image.absUrl("src").ifBlank { image.attr("src") }
+        }.orEmpty()
+        val username = (
+            nameAndDateClass?.selectFirst("a[href*=/user/]")?.text()
+                ?: nameAndDateClass?.selectFirst("a")?.text()
+                ?: nameAndDateClass?.ownText()
+            )?.trim().orEmpty()
+        val date = nameAndDateClass?.select("span")
+            ?.map { it.ownText().trim().ifBlank { it.text().trim() } }
+            ?.firstOrNull(String::isNotBlank)
+            .orEmpty()
+
+        val loadRepliesButton = child.selectFirst("div[class*=load-replies-btn]")
+        val replyCount = loadRepliesButton?.text()
+            ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
+        val hasMoreReplies = loadRepliesButton != null &&
+            (replyCount == null || replyCount > 0)
+
+        val replySectionId = child.selectFirst(
+            "div[id^=reply-section-wrapper], div[id^=comment-reply-wrapper]"
+        )?.id()
+        val idFromWrapper = replySectionId?.substringAfterLast("-")
+        val idFromButton = loadRepliesButton?.let {
+            it.attr("data-commentid").ifBlank { it.attr("data-comment-id") }
+        }?.takeIf(String::isNotBlank)
+        val idFromReplyButton = child.selectFirst(".comment-reply-btn")?.let {
+            it.attr("data-comment-id").ifBlank { it.attr("data-commentid") }
+        }?.takeIf(String::isNotBlank)
+        val commentId = sequenceOf(idFromWrapper, idFromButton, idFromReplyButton)
+            .filterNotNull()
+            .firstOrNull()
+
+        val reportButton = child.selectFirst("span.report-btn, [data-reportable-id]")
+        val reportableId = reportButton?.attr("data-reportable-id")?.takeIf(String::isNotBlank)
+        val reportableType =
+            reportButton?.attr("data-reportable-type")?.takeIf(String::isNotBlank)
+
+        val foreignId = child.inputValue("foreign_id")
+        val likesCount = child.inputValue("comment-likes-count")?.toIntOrNull()
+        val likesSum = child.inputValue("comment-likes-sum")?.toIntOrNull()
+        val post = VideoComments.VideoComment.POST(
+            foreignId = foreignId ?: commentId ?: reportableId,
+            isPositive = child.inputValue("is_positive") == "1",
+            likeUserId = child.inputValue("comment-like-user-id"),
+            commentLikesCount = likesCount,
+            commentLikesSum = likesSum,
+            likeCommentStatus = child.inputValue("like-comment-status") == "1",
+            unlikeCommentStatus = child.inputValue("unlike-comment-status") == "1",
+        )
+        return VideoComments.VideoComment(
+            avatar = avatarUrl,
+            username = username,
+            date = date,
+            content = content,
+            thumbUp = likesCount,
+            thumbDown = if (likesCount != null && likesSum != null) {
+                (likesCount - likesSum).coerceAtLeast(0)
+            } else {
+                null
+            },
+            isChildComment = isChildComment,
+            hasMoreReplies = !isChildComment && hasMoreReplies,
+            replyCount = if (isChildComment) 0 else replyCount,
+            id = if (isChildComment) null else (commentId ?: reportableId),
+            post = post,
+            redirectUrl = "",
+            reportableId = reportableId,
+            reportableType = reportableType,
+        )
+    }
+
+    private fun Element.inputValue(name: String): String? {
+        return selectFirst("input[name=$name]")?.attr("value")?.takeIf(String::isNotBlank)
     }
 
     fun reportCommentResponse(body: String): WebsiteState<String> {

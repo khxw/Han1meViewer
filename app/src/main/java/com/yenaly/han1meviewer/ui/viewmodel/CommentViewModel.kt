@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -81,6 +82,9 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
 
     private val _currentSortType = MutableStateFlow(CommentSortType.LATEST)
     val currentSortType = _currentSortType.asStateFlow()
+    private var commentJob: Job? = null
+    private var replyJob: Job? = null
+
     fun setSortType(type: CommentSortType) {
         _currentSortType.value = type
     }
@@ -106,18 +110,23 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
         commentUiStateMap[code] = current.copy(childCommentId = childCommentId)
     }
 
-    fun clearCommentData(){
+    fun clearCommentData() {
+        commentJob?.cancel()
+        commentJob = null
+        _videoCommentStateFlow.value = WebsiteState.Loading
         _videoCommentFlow.value = emptyList()
     }
     fun getComment(type: String, code: String) {
-        viewModelScope.launch {
+        commentJob?.cancel()
+        commentJob = viewModelScope.launch {
             _videoCommentStateFlow.value = WebsiteState.Loading
             NetworkRepo.getComments(type, code).collect { state ->
                 _videoCommentStateFlow.value = state
                 _videoCommentFlow.update { prevList ->
                     when (state) {
                         is WebsiteState.Success -> state.info.videoComment
-                        is WebsiteState.Loading -> emptyList()
+                        // 刷新时保留当前列表，避免加载失败后旧评论被永久清空。
+                        is WebsiteState.Loading -> prevList
                         else -> prevList
                     }
                 }
@@ -130,15 +139,16 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
     }
 
     fun getCommentReply(commentId: String) {
-        viewModelScope.launch {
-            // 每次获取评论回复时，都会重新加载
+        replyJob?.cancel()
+        replyJob = viewModelScope.launch {
             _videoReplyStateFlow.value = WebsiteState.Loading
             NetworkRepo.getCommentReply(commentId).collect { state ->
                 _videoReplyStateFlow.value = state
                 _videoReplyFlow.update { prevList ->
                     when (state) {
                         is WebsiteState.Success -> state.info.videoComment
-                        is WebsiteState.Loading -> emptyList()
+                        // 子评论刷新时同样保留旧数据，失败时仍可继续阅读。
+                        is WebsiteState.Loading -> prevList
                         else -> prevList
                     }
                 }
@@ -303,5 +313,10 @@ class CommentViewModel(application: Application) : YenalyViewModel(application) 
             }
         }
     }
-    fun clearVideoReplyList() { _videoReplyFlow.value = emptyList() }
+    fun clearVideoReplyList() {
+        replyJob?.cancel()
+        replyJob = null
+        _videoReplyStateFlow.value = WebsiteState.Loading
+        _videoReplyFlow.value = emptyList()
+    }
 }
