@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  */
 internal object CloudflareChallengeCoordinator {
 
-    private const val MAX_WAIT_SECONDS = 10L * 60L
+    private const val MAX_WAIT_SECONDS = 2L * 60L
 
     data class Result(
         val completed: Boolean,
