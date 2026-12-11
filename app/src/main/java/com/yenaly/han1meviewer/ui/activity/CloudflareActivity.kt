@@ -2,8 +2,10 @@ package com.yenaly.han1meviewer.ui.activity
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +24,8 @@ import androidx.preference.PreferenceManager
 import com.yenaly.han1meviewer.Preferences
 import com.yenaly.han1meviewer.Preferences.cloudFlareCookie
 import com.yenaly.han1meviewer.R
+import com.yenaly.han1meviewer.logic.log.HLumberjack
+import com.yenaly.han1meviewer.logic.network.interceptor.CloudflareChallengeCoordinator
 import com.yenaly.han1meviewer.logic.network.ServiceCreator
 import com.yenaly.han1meviewer.ui.screen.settings.dialog.CloudflareManualImportDialog
 import com.yenaly.han1meviewer.ui.screen.settings.dialog.normalizeCloudflareCookieInput
@@ -35,7 +39,6 @@ class CloudflareActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_URL = "request_url"
-        var onFinished: (() -> Unit)? = null
     }
 
     private val progressState = mutableIntStateOf(0)
@@ -67,11 +70,16 @@ class CloudflareActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         val url = intent.getStringExtra(EXTRA_URL) ?: run {
+            CloudflareChallengeCoordinator.complete(false)
             finish()
             return
         }
         requestUrl = url
         initialCfClearance = cookieMgr.getCookie(url).cookieValue("cf_clearance")
+        HLumberjack.i(
+            "CF",
+            "verification page opened: host=${Uri.parse(url).host}, hadCfClearance=${initialCfClearance != null}",
+        )
 
         tipTextState.value = getString(R.string.complete_cloudflare_verification_with_warning)
 
@@ -96,8 +104,7 @@ class CloudflareActivity : AppCompatActivity() {
                             Preferences.cloudFlareUserAgentOverride = uaInput
                             ServiceCreator.rebuildOkHttpClient()
                             showManualImportState.value = false
-                            onFinished?.invoke()
-                            onFinished = null
+                            CloudflareChallengeCoordinator.complete(true)
                             finish()
                         },
                         onClear = {
@@ -115,6 +122,18 @@ class CloudflareActivity : AppCompatActivity() {
         handler.postDelayed(pollRunnable, 800)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val url = intent.getStringExtra(EXTRA_URL) ?: return
+        requestUrl = url
+        initialCfClearance = cookieMgr.getCookie(url).cookieValue("cf_clearance")
+        pageStarted = false
+        handler.removeCallbacks(pollRunnable)
+        handler.postDelayed(pollRunnable, 800)
+        webView?.loadUrl(url)
+    }
+
     /**
      * 检查 cf_clearance 是否已下发；下发则保存 cookie 并结束验证。
      */
@@ -128,8 +147,8 @@ class CloudflareActivity : AppCompatActivity() {
         if (clearance.isNotBlank()) {
             cloudFlareCookie = CookieString(cookies)
             cookieMgr.flush()
-            onFinished?.invoke()
-            onFinished = null
+            HLumberjack.i("CF", "cf_clearance updated, verification succeeded")
+            CloudflareChallengeCoordinator.complete(true)
             finish()
             return true
         }
@@ -168,6 +187,19 @@ class CloudflareActivity : AppCompatActivity() {
                     view: WebView?,
                     request: WebResourceRequest?,
                 ): Boolean = false
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        HLumberjack.w(
+                            "CF",
+                            "WebView load failed: code=${error?.errorCode}, description=${error?.description}",
+                        )
+                    }
+                }
             }
 
             evaluateJavascript("navigator.userAgent") { output ->
@@ -210,13 +242,10 @@ class CloudflareActivity : AppCompatActivity() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         webView = null
-        // 用户直接关掉验证页（没拿到 cf_clearance）时也要放行等待中的请求，
-        // 否则 CloudflareInterceptor 会永远卡在 latch.await()，之后所有请求都排队不返回。
-        // 只在真正关闭时放行：Activity 因旋转/配置变更重建时 isFinishing 为 false，
-        // 此时若也放行，会提前让请求重试并在新验证页还开着的时候就报错。
-        if (isFinishing) {
-            onFinished?.invoke()
-            onFinished = null
+        // 用户关闭页面时通知所有等待请求；旋转/配置变更不应结束验证会话。
+        if (isFinishing && !isChangingConfigurations) {
+            HLumberjack.i("CF", "verification page closed before completion")
+            CloudflareChallengeCoordinator.complete(false)
         }
     }
 
