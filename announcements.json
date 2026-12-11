@@ -2,13 +2,13 @@
   {
     "title": "Han1meViewer 重制版 v2.1.175 更新公告",
     "content": "本次更新内容：\n1. 重构 Cloudflare 验证流程，解决并发请求互相覆盖导致验证后仍卡住的问题；补充新版挑战页识别、120 秒等待上限和验证日志。\n2. 修复评论区刷新后评论丢失的问题，失败时保留已有评论。\n3. 重构评论与子评论解析，适配网站新结构，单条异常评论不再导致整个评论区解析失败。\n4. 修复子评论不可见、回复入口打不开、切换子评论时旧请求串数据等问题，并修正回复数量文案。\n5. 新番预告页改用上游实际接口 search?genre=新番預告，不再使用旧的 /previews/{date} 路径。\n6. 新番预告支持搜索封面、标题和发布日期，并在卡片显示时自动补全简介、制作商、标签和详情信息。\n7. 搜索类型新增“新番预告片”；新番预告不再按月份切换，空结果仍可进入 Getchu 预告。",
-    "positiveText": "前往仓库",
+    "positiveText": "前往下载",
     "negativeText": "知道了",
     "timestamp": 1796964805,
     "priority": 0,
     "imageUrl": null,
     "isActive": true,
-    "actionUrl": "https://github.com/khxw/Han1meViewer"
+    "actionUrl": "https://github.com/khxw/Han1meViewer/releases/tag/v2.1.175-remastered%2B261211280"
   },
   {
     "title": "Han1meViewer 重制版 v2.1.172 更新公告",
