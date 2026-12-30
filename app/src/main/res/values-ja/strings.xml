@@ -800,6 +800,7 @@ hanime1.me以外のドメインは、特定の時間帯にhanime1.meにリダイ
     <string name="announcement">お知らせ</string>
     <string name="announcement_list">お知らせ一覧</string>
     <string name="no_announcement_available">お知らせはありません</string>
+    <string name="announcement_load_failed">お知らせの取得に失敗しました。しばらくしてから再試行してください。</string>
     <string name="announcement_fetch_interval">お知らせ取得間隔</string>
     <string name="announcement_fetch_interval_hours_format">%d 時間</string>
     <string name="announcement_fetch_interval_off">取得しない（非推奨）</string>

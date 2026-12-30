@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yenaly.han1meviewer.HJson
 import com.yenaly.han1meviewer.HA1_ANNOUNCEMENTS_REF
+import com.yenaly.han1meviewer.HA1_GITHUB_API_URL
 import com.yenaly.han1meviewer.Preferences
 import com.yenaly.han1meviewer.R
 import com.yenaly.han1meviewer.SAVED_USER_ID
@@ -20,7 +21,7 @@ import com.yenaly.han1meviewer.logic.exception.LoginStateExpiredException
 import com.yenaly.han1meviewer.logic.model.Announcement
 import com.yenaly.han1meviewer.logic.model.AnnouncementDto
 import com.yenaly.han1meviewer.logic.model.HomePage
-import com.yenaly.han1meviewer.logic.network.HanimeNetwork
+import com.yenaly.han1meviewer.logic.network.fetchGitHubApiText
 import com.yenaly.han1meviewer.logic.state.PageState
 import com.yenaly.han1meviewer.logic.state.WebsiteState
 import com.yenaly.han1meviewer.logout
@@ -138,9 +139,12 @@ class HomePageViewModel: ViewModel() {
     private suspend fun fetchAnnouncementsFromNetwork(): List<Announcement>? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val response = HanimeNetwork.githubService.getAnnouncements(HA1_ANNOUNCEMENTS_REF)
-                if (!response.isSuccessful) return@runCatching null
-                val body = response.body()?.string().orEmpty()
+                val body = fetchGitHubApiText(
+                    apiUrl = "${HA1_GITHUB_API_URL}contents/announcements.json?ref=$HA1_ANNOUNCEMENTS_REF",
+                    useMirror = Preferences.useUpdateMirror,
+                    accept = "application/vnd.github.raw",
+                    timeoutMillis = ANNOUNCEMENTS_TIMEOUT_MILLIS,
+                )
                 HJson.decodeFromString<List<AnnouncementDto>>(body)
                     .filter { it.isActive }
                     .sortedBy { it.priority }
@@ -173,8 +177,8 @@ class HomePageViewModel: ViewModel() {
     /**
      * 供左侧菜单“查看公告”手动触发，直接请求最新公告，不受拉取间隔节流影响。
      */
-    suspend fun fetchAnnouncementsForViewing(): List<Announcement> =
-        fetchAnnouncementsFromNetwork() ?: emptyList()
+    suspend fun fetchAnnouncementsForViewing(): List<Announcement>? =
+        fetchAnnouncementsFromNetwork()
 
     private companion object {
         const val ANNOUNCEMENTS_TIMEOUT_MILLIS = 10_000L

@@ -197,10 +197,10 @@ fun MainActivityContent(
                     scope.launch { drawerState.close() }
                     scope.launch {
                         val list = viewModel.fetchAnnouncementsForViewing()
-                        if (list.isEmpty()) {
-                            showShortToast(R.string.no_announcement_available)
-                        } else {
-                            announcementDialogList = list
+                        when {
+                            list == null -> showShortToast(R.string.announcement_load_failed)
+                            list.isEmpty() -> showShortToast(R.string.no_announcement_available)
+                            else -> announcementDialogList = list
                         }
                     }
                     true

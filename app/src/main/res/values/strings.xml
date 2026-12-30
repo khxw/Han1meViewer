@@ -827,6 +827,7 @@
     <string name="announcement">公告</string>
     <string name="announcement_list">公告列表</string>
     <string name="no_announcement_available">暫無公告</string>
+    <string name="announcement_load_failed">公告讀取失敗，請稍後重試</string>
     <string name="announcement_fetch_interval">公告拉取間隔</string>
     <string name="announcement_fetch_interval_hours_format">%d 小時</string>
     <string name="announcement_fetch_interval_off">不拉取（不建議）</string>

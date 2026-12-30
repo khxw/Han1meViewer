@@ -800,6 +800,7 @@ Do not move, rename, or revoke permission for this folder, or you will need to c
     <string name="announcement">Announcement</string>
     <string name="announcement_list">Announcement List</string>
     <string name="no_announcement_available">No announcements available</string>
+    <string name="announcement_load_failed">Failed to load announcements. Please try again later.</string>
     <string name="announcement_fetch_interval">Announcement Fetch Interval</string>
     <string name="announcement_fetch_interval_hours_format">%d hours</string>
     <string name="announcement_fetch_interval_off">Off (not recommended)</string>

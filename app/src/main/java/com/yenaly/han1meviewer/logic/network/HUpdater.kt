@@ -87,71 +87,13 @@ object HUpdater {
      * Release 元数据，不会携带 GitHub Token。
      */
     private suspend fun requestLatestRelease(): Release {
-        return try {
-            withTimeout(UPDATE_CHECK_TIMEOUT_MILLIS) {
-                coroutineScope {
-                    val candidates = buildReleaseCheckCandidates(
-                        apiUrl = GITHUB_LATEST_RELEASE_API,
-                        useMirror = Preferences.useUpdateMirror,
-                    )
-                    val result = CompletableDeferred<Release>()
-                    val lastError = AtomicReference<Throwable?>()
-                    val remaining = AtomicInteger(candidates.size)
-                    candidates.forEach { url ->
-                        launch(Dispatchers.IO) {
-                            try {
-                                result.complete(fetchLatestRelease(url))
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                lastError.set(e)
-                                Log.w(TAG, "Update check failed for $url: ${e.message}")
-                                if (remaining.decrementAndGet() == 0) {
-                                    result.completeExceptionally(e)
-                                }
-                            }
-                        }
-                    }
-                    try {
-                        result.await()
-                    } finally {
-                        coroutineContext.cancelChildren()
-                    }
-                }
-            }
-        } catch (e: TimeoutCancellationException) {
-            throw IOException("GitHub 更新检查超时", e)
-        }
-    }
-
-    private suspend fun fetchLatestRelease(url: String): Release {
-        val requestBuilder = Request.Builder()
-            .url(url)
-            .get()
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-        if (url.startsWith(HA1_GITHUB_API_URL) &&
-            BuildConfig.HA_GITHUB_TOKEN.isNotBlank()
-        ) {
-            requestBuilder.header("Authorization", "Bearer ${BuildConfig.HA_GITHUB_TOKEN}")
-        }
-        ServiceCreator.updateClient.newCall(requestBuilder.build()).await().use { response ->
-            if (!response.isSuccessful) {
-                val detail = runCatching {
-                    response.body.string().take(300)
-                }.getOrNull().orEmpty()
-                throw IOException(
-                    buildString {
-                        append("HTTP ${response.code}")
-                        if (detail.isNotBlank()) append(": $detail")
-                    }
-                )
-            }
-            val body = response.body.string()
-                .takeIf(String::isNotBlank)
-                ?: throw IOException("GitHub 返回了空响应体")
-            return HJson.decodeFromString<Release>(body)
-        }
+        val body = fetchGitHubApiText(
+            apiUrl = GITHUB_LATEST_RELEASE_API,
+            useMirror = Preferences.useUpdateMirror,
+            accept = "application/vnd.github+json",
+            timeoutMillis = UPDATE_CHECK_TIMEOUT_MILLIS,
+        )
+        return HJson.decodeFromString<Release>(body)
     }
 
     /**
@@ -269,6 +211,83 @@ internal fun buildReleaseCheckCandidates(
         GITHUB_UPDATE_MIRROR + apiUrl,
         GITHUB_UPDATE_MIRROR_COMPAT + apiUrl,
     ).distinct()
+}
+
+/**
+ * 并发请求 GitHub API 与更新镜像，任一成功即返回响应原文。
+ *
+ * 镜像请求不会携带 GitHub Token；只有直连 api.github.com 时才附加认证头。
+ */
+internal suspend fun fetchGitHubApiText(
+    apiUrl: String,
+    useMirror: Boolean,
+    accept: String,
+    timeoutMillis: Long,
+): String {
+    return try {
+        withTimeout(timeoutMillis) {
+            coroutineScope {
+                val candidates = buildReleaseCheckCandidates(apiUrl, useMirror)
+                val result = CompletableDeferred<String>()
+                val lastError = AtomicReference<Throwable?>()
+                val remaining = AtomicInteger(candidates.size)
+                candidates.forEach { url ->
+                    launch(Dispatchers.IO) {
+                        try {
+                            result.complete(fetchGitHubApiCandidate(url, accept))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            lastError.set(e)
+                            Log.w(HUpdater.TAG, "GitHub API failed for $url: ${e.message}")
+                            if (remaining.decrementAndGet() == 0) {
+                                result.completeExceptionally(e)
+                            }
+                        }
+                    }
+                }
+                try {
+                    result.await()
+                } finally {
+                    coroutineContext.cancelChildren()
+                }
+            }
+        }
+    } catch (e: TimeoutCancellationException) {
+        throw IOException("GitHub API 请求超时", e)
+    }
+}
+
+private suspend fun fetchGitHubApiCandidate(
+    url: String,
+    accept: String,
+): String {
+    val requestBuilder = Request.Builder()
+        .url(url)
+        .get()
+        .header("Accept", accept)
+        .header("X-GitHub-Api-Version", "2022-11-28")
+    if (url.startsWith(HA1_GITHUB_API_URL) &&
+        BuildConfig.HA_GITHUB_TOKEN.isNotBlank()
+    ) {
+        requestBuilder.header("Authorization", "Bearer ${BuildConfig.HA_GITHUB_TOKEN}")
+    }
+    ServiceCreator.updateClient.newCall(requestBuilder.build()).await().use { response ->
+        if (!response.isSuccessful) {
+            val detail = runCatching {
+                response.body.string().take(300)
+            }.getOrNull().orEmpty()
+            throw IOException(
+                buildString {
+                    append("HTTP ${response.code}")
+                    if (detail.isNotBlank()) append(": $detail")
+                }
+            )
+        }
+        return response.body.string()
+            .takeIf(String::isNotBlank)
+            ?: throw IOException("GitHub 返回了空响应体")
+    }
 }
 
 private fun String.removeUpdateMirrorPrefix(): String {
