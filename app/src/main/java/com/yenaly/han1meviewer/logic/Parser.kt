@@ -547,15 +547,21 @@ object Parser {
         val hanimeResolution = HanimeResolution()
         val videoClass = parseBody.selectFirst("video[id=player]")
         val videoCoverUrl = videoClass?.absUrl("poster").orEmpty()
-        val videos = videoClass?.children()
-        if (!videos.isNullOrEmpty()) {
-            videos.forEach { source ->
-                val resolution = source.attr("size") + "P"
-                val sourceUrl = source.absUrl("src")
-                val videoType = source.attr("type")
-                hanimeResolution.parseResolution(resolution, sourceUrl, videoType)
-            }
-        } else {
+        var hasVideoSource = false
+        videoClass?.children()?.forEach { source ->
+            // 2026-12 站点把 <source> 地址移到了 data-src，由页面脚本写回 src。
+            // 优先读取 data-src，旧页面则回退 src，避免解析出空地址。
+            val rawUrl = source.videoSourceUrl()
+            if (rawUrl.isBlank()) return@forEach
+            val rawResolution = source.attr("size").ifBlank { source.attr("label") }
+            val resolution = rawResolution
+                .takeIf(String::isNotBlank)
+                ?.let { if (it.endsWith("P", ignoreCase = true)) it else "${it}P" }
+            val videoType = source.attr("type")
+            hanimeResolution.parseResolution(resolution, rawUrl, videoType)
+            hasVideoSource = true
+        }
+        if (!hasVideoSource) {
             val playerDivWrapper = parseBody.selectFirst("div[id=player-div-wrapper]")
             playerDivWrapper?.select("script")?.let { scripts ->
                 for (script in scripts) {
@@ -1411,4 +1417,15 @@ object Parser {
             }
         }
     }
+}
+
+/**
+ * 读取 `<source>` 的真实视频地址。
+ *
+ * 新版页面将地址放在 data-src，旧页面只提供 src；data-src 存在时以它为准。
+ */
+internal fun Element.videoSourceUrl(): String {
+    val lazyUrl = absUrl("data-src").ifBlank { attr("data-src") }
+    if (lazyUrl.isNotBlank()) return lazyUrl
+    return absUrl("src").ifBlank { attr("src") }
 }
