@@ -120,4 +120,43 @@ class ParserCommentTest {
         assertEquals("201", replies[0].replyTargetIdOrNull)
         assertEquals("Dave", replies[1].username)
     }
+
+    @Test
+    fun parsesPairedReplyNodesAndKeepsPostForeignId() {
+        val html = """
+            <div id="reply-start-100">
+              <div class="reply-basic">
+                <img class="img-circle" src="https://example.com/r1.jpg">
+                <div class="comment-index-text"><a href="/user/3">Carol</a><span>昨天</span></div>
+                <div class="comment-index-text">相同内容</div>
+                <span class="report-btn"></span>
+              </div>
+              <div class="reply-post">
+                <div class="comment-like-form-wrapper">
+                  <input name="foreign_id" value="301">
+                  <input name="comment-likes-count" value="2">
+                </div>
+              </div>
+              <div class="reply-basic">
+                <img class="img-circle" src="https://example.com/r2.jpg">
+                <div class="comment-index-text"><a href="/user/3">Carol</a><span>昨天</span></div>
+                <div class="comment-index-text">相同内容</div>
+                <span class="report-btn"></span>
+              </div>
+              <div class="reply-post">
+                <div class="comment-like-form-wrapper">
+                  <input name="foreign_id" value="302">
+                </div>
+              </div>
+            </div>
+        """.trimIndent()
+
+        val state = Parser.commentReply(html)
+
+        val replies = (state as WebsiteState.Success).info.videoComment
+        assertEquals(2, replies.size)
+        assertEquals("301", replies[0].replyTargetIdOrNull)
+        assertEquals("302", replies[1].replyTargetIdOrNull)
+        assertEquals(2, replies[0].thumbUp)
+    }
 }

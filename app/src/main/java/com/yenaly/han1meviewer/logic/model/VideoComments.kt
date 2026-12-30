@@ -113,6 +113,30 @@ data class VideoComments(
     }
 }
 
+data class KeyedVideoComment(
+    val comment: VideoComments.VideoComment,
+    val key: String,
+)
+
+/**
+ * 为评论列表生成稳定的唯一 key。
+ *
+ * 正常情况下直接使用评论 ID；当服务端返回缺少 ID 或完全相同的评论时，
+ * 追加出现序号，避免 LazyColumn 因重复 key 直接崩溃。
+ */
+fun List<VideoComments.VideoComment>.withUniqueStableKeys(): List<KeyedVideoComment> {
+    val occurrences = mutableMapOf<String, Int>()
+    return map { comment ->
+        val baseKey = comment.stableKey
+        val occurrence = occurrences.getOrDefault(baseKey, 0)
+        occurrences[baseKey] = occurrence + 1
+        KeyedVideoComment(
+            comment = comment,
+            key = "${baseKey.length}:$baseKey:$occurrence",
+        )
+    }
+}
+
 /**
  * 用於 評論交互 Flow 的返回值
  */

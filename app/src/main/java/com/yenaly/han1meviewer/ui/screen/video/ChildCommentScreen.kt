@@ -45,6 +45,7 @@ import com.yenaly.han1meviewer.R
 import com.yenaly.han1meviewer.logic.model.ReportReason
 import com.yenaly.han1meviewer.logic.model.VideoCommentArgs
 import com.yenaly.han1meviewer.logic.model.VideoComments
+import com.yenaly.han1meviewer.logic.model.withUniqueStableKeys
 import com.yenaly.han1meviewer.logic.state.WebsiteState
 import com.yenaly.han1meviewer.ui.component.BottomNavAwareSnackbarHost
 import com.yenaly.han1meviewer.ui.component.CommentReplyBar
@@ -161,6 +162,9 @@ fun ChildCommentScreen(
         comments.filterNot { isCommentBlocked(it.content) }
             .safeSortedBy({ parseTimeStrToMinutes(it.date) }, descending = false)
     }
+    val keyedComments = remember(sortedComments) {
+        sortedComments.withUniqueStableKeys()
+    }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
 
     BackHandler(enabled = showReplyBar) {
@@ -276,7 +280,8 @@ fun ChildCommentScreen(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(sortedComments, key = { it.stableKey }) { comment ->
+                    items(keyedComments, key = { it.key }) { keyedComment ->
+                        val comment = keyedComment.comment
                         VideoCommentCard(
                             comment = comment,
                             onReply = {

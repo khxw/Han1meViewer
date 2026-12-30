@@ -1103,7 +1103,6 @@ object Parser {
             append(", input[name=foreign_id]")
             append(", div[class*=load-replies-btn]")
             append(", div[id^=reply-section-wrapper]")
-            append(", span.report-btn")
         }
         val structural = linkedSetOf<Element>()
         scope.select("$identitySelector, .comment-index-text").forEach { marker ->

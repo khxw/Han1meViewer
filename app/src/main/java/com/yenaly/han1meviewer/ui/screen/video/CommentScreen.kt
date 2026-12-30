@@ -77,6 +77,7 @@ import com.yenaly.han1meviewer.Preferences
 import com.yenaly.han1meviewer.R
 import com.yenaly.han1meviewer.logic.model.ReportReason
 import com.yenaly.han1meviewer.logic.model.VideoComments
+import com.yenaly.han1meviewer.logic.model.withUniqueStableKeys
 import com.yenaly.han1meviewer.logic.state.WebsiteState
 import com.yenaly.han1meviewer.ui.navigation.settings.SettingsPreferenceKeys
 import com.yenaly.han1meviewer.ui.component.BottomNavAwareSnackbarHost
@@ -242,6 +243,9 @@ fun CommentScreen(
             )
         }
         sortComments(filtered, sortType)
+    }
+    val keyedComments = remember(sortedComments) {
+        sortedComments.withUniqueStableKeys()
     }
 
     LaunchedEffect(listState) {
@@ -433,7 +437,8 @@ fun CommentScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
 
-                            items(sortedComments, key = { it.stableKey }) { comment ->
+                            items(keyedComments, key = { it.key }) { keyedComment ->
+                                val comment = keyedComment.comment
                                 VideoCommentCard(
                                     comment = comment,
                                     onReply = {
