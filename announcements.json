@@ -1,14 +1,14 @@
 [
   {
-    "title": "Han1meViewer 重制版 v2.1.177 更新公告",
-    "content": "下载地址：https://github.com/khxw/Han1meViewer/releases/download/v2.1.177-remastered%2B261230282/Han1meViewer-v2.1.177-arm64-v8a.apk\n\n本次更新内容：\n1. 修复检查更新失败：GitHub 原接口与更新镜像并发检测，任一成功即返回，遵循应用代理并增加 15 秒超时和失败日志。\n2. 修复子评论区闪退：正确合并“基本信息 + 点赞/回复表单”成对节点，保留回复 ID、点赞状态和回复目标。\n3. 修复视频无法播放：适配网站将 <source> 播放地址迁移到 data-src 的懒加载结构，同时兼容旧版 src。",
+    "title": "Han1meViewer 重制版 v2.1.178 更新公告",
+    "content": "下载地址：https://github.com/khxw/Han1meViewer/releases/download/v2.1.178-remastered%2B261230283/Han1meViewer-v2.1.178-arm64-v8a.apk\n\n本次更新内容：\n1. 修复检查更新失败：GitHub 原接口与更新镜像并发检测，任一成功即返回，遵循应用代理并增加 15 秒超时和失败日志。\n2. 修复子评论区闪退：正确合并“基本信息 + 点赞/回复表单”成对节点，保留回复 ID、点赞状态和回复目标。\n3. 修复视频无法播放：适配网站将 <source> 播放地址迁移到 data-src 的懒加载结构，同时兼容旧版 src。",
     "positiveText": "前往下载",
     "negativeText": "知道了",
-    "timestamp": 1798602116,
+    "timestamp": 1798604226,
     "priority": 0,
     "imageUrl": null,
     "isActive": true,
-    "actionUrl": "https://github.com/khxw/Han1meViewer/releases/tag/v2.1.177-remastered%2B261230282"
+    "actionUrl": "https://github.com/khxw/Han1meViewer/releases/tag/v2.1.178-remastered%2B261230283"
   },
   {
     "title": "Han1meViewer 重制版 v2.1.175 更新公告",
