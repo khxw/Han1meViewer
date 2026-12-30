@@ -1,6 +1,9 @@
 package com.yenaly.han1meviewer.logic.network
 
 import android.util.Log
+import com.yenaly.han1meviewer.BuildConfig
+import com.yenaly.han1meviewer.HA1_GITHUB_API_URL
+import com.yenaly.han1meviewer.HJson
 import com.yenaly.han1meviewer.GITHUB_UPDATE_MIRROR
 import com.yenaly.han1meviewer.GITHUB_UPDATE_MIRROR_COMPAT
 import com.yenaly.han1meviewer.GITHUB_UPDATE_MIRROR_GHFAST
@@ -9,15 +12,25 @@ import com.yenaly.han1meviewer.GITHUB_UPDATE_MIRROR_GH_PROXY_NET
 import com.yenaly.han1meviewer.GITHUB_UPDATE_MIRROR_GH_PROXY_NET_COMPAT
 import com.yenaly.han1meviewer.Preferences
 import com.yenaly.han1meviewer.logic.model.github.Latest
+import com.yenaly.han1meviewer.logic.model.github.Release
 import com.yenaly.han1meviewer.util.checkNeedUpdate
 import com.yenaly.han1meviewer.util.copyTo
 import com.yenaly.han1meviewer.util.await
 import okhttp3.Request
 import okhttp3.ResponseBody
 import okio.use
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipInputStream
 
 internal val GITHUB_UPDATE_MIRRORS = listOf(
@@ -37,6 +50,9 @@ internal val GITHUB_UPDATE_MIRRORS = listOf(
 object HUpdater {
 
     const val TAG = "HUpdater"
+    private const val UPDATE_CHECK_TIMEOUT_MILLIS = 15_000L
+    private const val GITHUB_LATEST_RELEASE_API =
+        "${HA1_GITHUB_API_URL}releases/latest"
 
     /**
      * Check for update
@@ -45,7 +61,7 @@ object HUpdater {
      */
     suspend fun checkForUpdate(forceCheck: Boolean = false): Latest? {
         if (forceCheck || Preferences.isUpdateDialogVisible) {
-            val ver = HanimeNetwork.githubService.getLatestVersion()
+            val ver = requestLatestRelease()
             val isNeeded = checkNeedUpdate(ver.tagName)
             if (isNeeded) {
                 val asset = ver.pickBestApkAsset() ?: return null
@@ -62,6 +78,80 @@ object HUpdater {
             }
         }
         return null
+    }
+
+    /**
+     * 并发请求 GitHub 原接口和更新镜像，任一成功即返回。
+     *
+     * GitHub API 可能因限额、固定 IP 线路或代理配置失败；镜像回退只读取公开的
+     * Release 元数据，不会携带 GitHub Token。
+     */
+    private suspend fun requestLatestRelease(): Release {
+        return try {
+            withTimeout(UPDATE_CHECK_TIMEOUT_MILLIS) {
+                coroutineScope {
+                    val candidates = buildReleaseCheckCandidates(
+                        apiUrl = GITHUB_LATEST_RELEASE_API,
+                        useMirror = Preferences.useUpdateMirror,
+                    )
+                    val result = CompletableDeferred<Release>()
+                    val lastError = AtomicReference<Throwable?>()
+                    val remaining = AtomicInteger(candidates.size)
+                    candidates.forEach { url ->
+                        launch(Dispatchers.IO) {
+                            try {
+                                result.complete(fetchLatestRelease(url))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                lastError.set(e)
+                                Log.w(TAG, "Update check failed for $url: ${e.message}")
+                                if (remaining.decrementAndGet() == 0) {
+                                    result.completeExceptionally(e)
+                                }
+                            }
+                        }
+                    }
+                    try {
+                        result.await()
+                    } finally {
+                        coroutineContext.cancelChildren()
+                    }
+                }
+            }
+        } catch (e: TimeoutCancellationException) {
+            throw IOException("GitHub 更新检查超时", e)
+        }
+    }
+
+    private suspend fun fetchLatestRelease(url: String): Release {
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+        if (url.startsWith(HA1_GITHUB_API_URL) &&
+            BuildConfig.HA_GITHUB_TOKEN.isNotBlank()
+        ) {
+            requestBuilder.header("Authorization", "Bearer ${BuildConfig.HA_GITHUB_TOKEN}")
+        }
+        ServiceCreator.updateClient.newCall(requestBuilder.build()).await().use { response ->
+            if (!response.isSuccessful) {
+                val detail = runCatching {
+                    response.body.string().take(300)
+                }.getOrNull().orEmpty()
+                throw IOException(
+                    buildString {
+                        append("HTTP ${response.code}")
+                        if (detail.isNotBlank()) append(": $detail")
+                    }
+                )
+            }
+            val body = response.body.string()
+                .takeIf(String::isNotBlank)
+                ?: throw IOException("GitHub 返回了空响应体")
+            return HJson.decodeFromString<Release>(body)
+        }
     }
 
     /**
@@ -167,6 +257,18 @@ internal fun buildUpdateDownloadCandidates(url: String, useMirror: Boolean): Lis
             GITHUB_UPDATE_MIRRORS.map { it + directUrl } + directUrl
         else -> listOf(url)
     }.distinct()
+}
+
+internal fun buildReleaseCheckCandidates(
+    apiUrl: String,
+    useMirror: Boolean,
+): List<String> {
+    if (!useMirror) return listOf(apiUrl)
+    return listOf(
+        apiUrl,
+        GITHUB_UPDATE_MIRROR + apiUrl,
+        GITHUB_UPDATE_MIRROR_COMPAT + apiUrl,
+    ).distinct()
 }
 
 private fun String.removeUpdateMirrorPrefix(): String {

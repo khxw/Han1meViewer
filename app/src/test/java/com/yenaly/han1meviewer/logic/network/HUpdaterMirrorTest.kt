@@ -8,6 +8,30 @@ import org.junit.Test
 class HUpdaterMirrorTest {
 
     @Test
+    fun releaseCheckUsesDirectAndMirrorCandidatesWhenEnabled() {
+        val apiUrl = "https://api.github.com/repos/khxw/Han1meViewer/releases/latest"
+
+        assertEquals(
+            listOf(
+                apiUrl,
+                GITHUB_UPDATE_MIRROR + apiUrl,
+                GITHUB_UPDATE_MIRROR_COMPAT + apiUrl,
+            ),
+            buildReleaseCheckCandidates(apiUrl, useMirror = true),
+        )
+    }
+
+    @Test
+    fun releaseCheckUsesOnlyGithubWhenMirrorDisabled() {
+        val apiUrl = "https://api.github.com/repos/khxw/Han1meViewer/releases/latest"
+
+        assertEquals(
+            listOf(apiUrl),
+            buildReleaseCheckCandidates(apiUrl, useMirror = false),
+        )
+    }
+
+    @Test
     fun githubReleaseUrlUsesMirror() {
         val direct = "https://github.com/khxw/Han1meViewer/releases/download/v2.1.151/app.apk"
 
