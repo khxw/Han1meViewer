@@ -44,7 +44,7 @@ android {
         applicationId = "com.han1meviewer.remastered"
         minSdk = property("min.sdk")?.toString()?.toIntOrNull()
         targetSdk = property("target.sdk")?.toString()?.toIntOrNull()
-        val (code, name) = createVersion(major = 2, minor = 1, patch = 177, versionCodePatch = 282)
+        val (code, name) = createVersion(major = 2, minor = 1, patch = 178, versionCodePatch = 283)
         versionCode = code
         versionName = name
 

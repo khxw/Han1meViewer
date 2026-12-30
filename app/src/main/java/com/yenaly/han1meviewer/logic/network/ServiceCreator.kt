@@ -1,9 +1,5 @@
 package com.yenaly.han1meviewer.logic.network
 
-import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
-import com.yenaly.han1meviewer.BuildConfig
-import com.yenaly.han1meviewer.HA1_GITHUB_API_URL
-import com.yenaly.han1meviewer.HJson
 import com.yenaly.han1meviewer.Preferences
 import com.yenaly.han1meviewer.logic.network.interceptor.CloudflareInterceptor
 import com.yenaly.han1meviewer.logic.network.interceptor.GetchuInterceptor
@@ -16,7 +12,6 @@ import com.yenaly.yenaly_libs.utils.unsafeLazy
 import okhttp3.Cache
 import okhttp3.CookieJar
 import okhttp3.Dns
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import retrofit2.Retrofit
@@ -47,13 +42,6 @@ object ServiceCreator {
         .build()
         .create(T::class.java)
 
-    inline fun <reified T> createGitHubApi(): T = Retrofit.Builder()
-        .baseUrl(HA1_GITHUB_API_URL)
-        .client(githubClient)
-        .addConverterFactory(HJson.asConverterFactory("application/json".toMediaType()))
-        .build()
-        .create(T::class.java)
-
     inline fun <reified T> createGetchu(baseUrl: String): T = Retrofit.Builder()
         .baseUrl(baseUrl)
         .client(getchuClient)
@@ -64,9 +52,6 @@ object ServiceCreator {
      * OkHttpClient
      */
     var hClient: OkHttpClient = buildHClient()
-        private set
-
-    var githubClient: OkHttpClient = buildGithubClient()
         private set
 
     var downloadClient: OkHttpClient = buildDownloadClient()
@@ -156,29 +141,4 @@ object ServiceCreator {
             .build()
     }
 
-    private fun buildGithubClient(): OkHttpClient {
-        return OkHttpClient.Builder()
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            // 更新检查必须有硬上限，避免固定 IP 线路异常时长时间停留在“检查更新中”
-            .callTimeout(10, TimeUnit.SECONDS)
-            .dns(GitHubDns)
-            .addInterceptor(UserAgentInterceptor)
-            .addInterceptor(UrlLoggingInterceptor())
-            .addInterceptor { chain ->
-                // 仅在有有效 token 时附带 Authorization 头。
-                // 若 token 为空（本地/无 token 构建），发送空的 "Bearer " 会被 GitHub 拒为 401，
-                // 导致检查更新失败；此时应改用匿名请求（受 60 次/小时限流，足够偶尔检查更新）。
-                val token = BuildConfig.HA_GITHUB_TOKEN
-                val request = if (token.isNotBlank()) {
-                    chain.request().newBuilder()
-                        .addHeader("Authorization", "Bearer $token")
-                        .build()
-                } else {
-                    chain.request()
-                }
-                return@addInterceptor chain.proceed(request)
-            }
-            .build()
-    }
 }
